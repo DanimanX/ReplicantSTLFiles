@@ -1,0 +1,8 @@
+# Codewhale session data
+.codewhale/
+# Python
+__pycache__/
+*.pyc
+# OS / editor
+.DS_Store
+*.swp
