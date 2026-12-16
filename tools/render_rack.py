@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Render the Replicant Dock 01 assembly with Blender (Cycles, CPU).
+Render the Replicant Rack 01 assembly with Blender (Cycles, CPU).
 
 Usage:
-    blender -b --factory-startup -P tools/render_dock.py -- [options]
+    blender -b --factory-startup -P tools/render_rack.py -- [options]
 
 On machines where Blender's bundled oneAPI Cycles kernel fails to resolve
 `sycl::_V1::detail::defaultAsyncHandler` (mixed libsycl versions), build the
@@ -11,14 +11,14 @@ tiny shim shipped in tools/ and preload it:
 
     g++ -shared -fPIC -o tools/sycl_shim.so tools/sycl_shim.cpp
     LD_PRELOAD=$PWD/tools/sycl_shim.so blender -b --factory-startup \
-        -P tools/render_dock.py -- --samples 96
+        -P tools/render_rack.py -- --samples 96
 
 The renderer reads the derived layout directly from the OpenSCAD source
 (`REPLICANT_LAYOUT` / `REPLICANT_FRAMES` echo), so geometry and renders can
 never drift apart.
 
 Options:
-    --project   dock-t8-nts3-fm1
+    --project   rack-t8-nts3-fm1
     --out       <dir>              output directory (default: <project>/renders)
     --samples   <int>              Cycles samples (default: 64)
     --scale     <float>            resolution scale (default: 1.0)
@@ -45,7 +45,7 @@ ARGS = None
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     p = argparse.ArgumentParser()
-    p.add_argument("--project", default="dock-t8-nts3-fm1")
+    p.add_argument("--project", default="rack-t8-nts3-fm1")
     p.add_argument("--out", default=None)
     p.add_argument("--samples", type=int, default=64)
     p.add_argument("--scale", type=float, default=1.0)
@@ -54,8 +54,8 @@ def parse_args():
 
 
 def read_scad_layout(project):
-    """Ask OpenSCAD for the derived layout numbers echoed by dock.scad."""
-    scad = os.path.join(ROOT, project, "src", "dock.scad")
+    """Ask OpenSCAD for the derived layout numbers echoed by rack.scad."""
+    scad = os.path.join(ROOT, project, "src", "rack.scad")
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         res = subprocess.run(
@@ -64,16 +64,17 @@ def read_scad_layout(project):
             capture_output=True, text=True, timeout=120)
     out = res.stdout + "\n" + res.stderr
 
-    layout = dict(tilt=12.0, z0=6.0, rim_h=9.0, socket_x0=25.7, bay_Y0=264.5,
-                  socket_y0=8.0, socket_z=-7.0, wall_w=208.0, total_D=397.1)
+    layout = dict(tilt=60.0, foot_cut=2.0, wall_w=208.0, t8_Y0=0.0,
+                  fm1_Y0=135.0, bay_Y0=260.5, cart_x=26.0, cart_y=10.3,
+                  cart_z=2.0, leg_l_x=14.0, leg_r_x=184.0, leg_t=10.0)
     frames = {}
 
     m = re.search(r"REPLICANT_LAYOUT\s*=\s*\[([^\]]+)\]", out)
     if m:
         v = [float(x) for x in m.group(1).split(",")]
-        layout = dict(tilt=v[0], z0=v[1], rim_h=v[2], socket_x0=v[3],
-                      bay_Y0=v[4], socket_y0=v[5], socket_z=v[6],
-                      wall_w=v[7], total_D=v[8])
+        layout = dict(tilt=v[0], foot_cut=v[1], wall_w=v[2], t8_Y0=v[3],
+                      fm1_Y0=v[4], bay_Y0=v[5], cart_x=v[6], cart_y=v[7],
+                      cart_z=v[8], leg_l_x=v[9], leg_r_x=v[10], leg_t=v[11])
 
     idx = out.find("REPLICANT_FRAMES")
     if idx >= 0:
@@ -176,8 +177,10 @@ def place(obj, frame_m, lx, ly, lz):
 
 
 def parent_to(obj, parent):
+    mw = obj.matrix_world.copy()
     obj.parent = parent
     obj.matrix_parent_inverse = parent.matrix_world.inverted()
+    obj.matrix_world = mw
     return obj
 
 
@@ -368,7 +371,7 @@ def import_stl(path, name, mat, bevel_w=0.6):
 
 
 def add_plane(size, mat, z=-0.01):
-    bpy.ops.mesh.primitive_plane_add(size=size, location=(size / 2, 0, z))
+    bpy.ops.mesh.primitive_plane_add(size=size, location=(0, size / 2, z))
     obj = bpy.context.object
     assign_material(obj, mat)
     return obj
@@ -429,9 +432,9 @@ def setup_world(scene, color=(0.035, 0.040, 0.055), strength=0.6):
 
 
 def setup_lights(target):
-    add_area_light("Key", (-360, 120, 680), target, 4200000, 620, (1.0, 0.95, 0.88))
-    add_area_light("Fill", (760, 480, 420), target, 1800000, 820, (0.80, 0.90, 1.0))
-    add_area_light("Rim", (180, 920, 520), target, 2600000, 520, (0.85, 0.92, 1.0))
+    add_area_light("Key", (-380, -300, 700), target, 5200000, 650, (1.0, 0.95, 0.88))
+    add_area_light("Fill", (800, 300, 450), target, 2200000, 850, (0.80, 0.90, 1.0))
+    add_area_light("Rim", (104, 650, 620), target, 3200000, 550, (0.85, 0.92, 1.0))
 
 
 def make_materials():
@@ -440,6 +443,7 @@ def make_materials():
         dock_slate=principled("Dock Slate", (0.14, 0.15, 0.18), 0.52),
         dock_graphite=principled("Dock Graphite", (0.08, 0.09, 0.11), 0.58),
         cradle_amber=principled("Cradle Amber", (0.74, 0.25, 0.04), 0.46),
+        leg_steel=principled("Leg Steel", (0.42, 0.44, 0.47), 0.42),
         floor=principled("Studio Floor", (0.020, 0.022, 0.028), 0.85),
 
         t8_orange=principled("T-8 Orange", (0.85, 0.20, 0.02), 0.40),
@@ -471,25 +475,33 @@ def make_materials():
     )
 
 
-def frame_matrix(layout, frame):
-    """World matrix of a device frame: [Y0, lx, ly, lz, w, d, t]."""
+def rack_group_matrix(layout, y0):
+    """Rack placement of a module whose flat STL origin is its bottom edge."""
     tilt = math.radians(layout["tilt"])
-    y0, lx, ly, lz = frame[0], frame[1], frame[2], frame[3]
-    return (Matrix.Translation((0, 0, layout["z0"])) @
+    return (Matrix.Translation((0, 0, -layout["foot_cut"])) @
             Matrix.Rotation(tilt, 4, "X") @
-            Matrix.Translation((0, y0, 0)) @
-            Matrix.Translation((lx, ly, lz)))
+            Matrix.Translation((0, y0, 0)))
+
+
+def frame_matrix(layout, frame):
+    """World matrix of a device frame: [station_Y0, lx, ly, lz, w, d, t]."""
+    y0, lx, ly, lz = frame[0], frame[1], frame[2], frame[3]
+    return rack_group_matrix(layout, y0) @ Matrix.Translation((lx, ly, lz))
 
 
 def seat_cradle(obj, layout):
-    """Place a flat-exported cartridge STL into the bay socket (world coords)."""
-    tilt = math.radians(layout["tilt"])
-    obj.matrix_world = (Matrix.Translation((0, 0, layout["z0"])) @
-                        Matrix.Rotation(tilt, 4, "X") @
-                        Matrix.Translation((layout["socket_x0"] + 0.3,
-                                            layout["bay_Y0"] + layout["socket_y0"] + 0.3,
-                                            layout["socket_z"])) @
-                        obj.matrix_world)
+    """Place a flat-exported cartridge STL into the bay socket (bay-local)."""
+    m = (rack_group_matrix(layout, layout["bay_Y0"]) @
+         Matrix.Translation((layout["cart_x"], layout["cart_y"], layout["cart_z"])))
+    obj.matrix_world = m @ obj.matrix_world
+
+
+def leg_matrix(x_pos):
+    """Leg local frame (x = depth, y = height, z = thickness) -> world."""
+    return Matrix(((0, 0, 1, x_pos),
+                   (1, 0, 0, 0),
+                   (0, 1, 0, 0),
+                   (0, 0, 0, 1)))
 
 
 def build_scene(project, layout, frames, cradle_kind="nts3", samples=64, scale=1.0):
@@ -499,21 +511,31 @@ def build_scene(project, layout, frames, cradle_kind="nts3", samples=64, scale=1
     stl_dir = os.path.join(ROOT, project, "stl")
 
     groups = {}
-    for g in ("t8", "fm1", "bay"):
-        groups[g] = bpy.data.objects.new("grp_" + g, None)
-        bpy.context.collection.objects.link(groups[g])
+    for g, y0_key in (("t8", "t8_Y0"), ("fm1", "fm1_Y0"), ("bay", "bay_Y0")):
+        grp = bpy.data.objects.new("grp_" + g, None)
+        bpy.context.collection.objects.link(grp)
+        grp.matrix_world = rack_group_matrix(layout, layout[y0_key])
+        groups[g] = grp
 
     mod_mats = {"t8": mats["dock_charcoal"], "fm1": mats["dock_slate"],
                 "bay": mats["dock_graphite"]}
     for g in ("t8", "fm1", "bay"):
         obj = import_stl(os.path.join(stl_dir, g + ".stl"), g, mod_mats[g])
         parent_to(obj, groups[g])
+        obj.matrix_world = groups[g].matrix_world.copy()
 
     cradle_name = "cradle_nts3" if cradle_kind == "nts3" else "cradle_rg34xx"
     cradle = import_stl(os.path.join(stl_dir, cradle_name + ".stl"), cradle_name,
                         mats["cradle_amber"], bevel_w=0.5)
     seat_cradle(cradle, layout)
     parent_to(cradle, groups["bay"])
+
+    # rear legs (print the leg STL twice)
+    for name, x_pos in (("leg_left", layout["leg_l_x"]),
+                        ("leg_right", layout["leg_r_x"])):
+        leg = import_stl(os.path.join(stl_dir, "leg.stl"), name,
+                         mats["leg_steel"], bevel_w=0.4)
+        leg.matrix_world = leg_matrix(x_pos) @ leg.matrix_world
 
     devices = {
         "t8": build_t8(frame_matrix(layout, frames["t8"]), groups["t8"], mats),
@@ -525,33 +547,37 @@ def build_scene(project, layout, frames, cradle_kind="nts3", samples=64, scale=1
     for obj in devices[hidden]:
         bpy.data.objects.remove(obj, do_unlink=True)
 
-    add_plane(4000, mats["floor"])
+    add_plane(6000, mats["floor"])
     setup_world(scene)
-    setup_lights((104, 200, 40))
+    setup_lights((104, 110, 170))
 
     scene.render.resolution_x = int(1800 * scale)
     scene.render.resolution_y = int(1250 * scale)
     return scene, groups
 
 
-def ramp_shift(groups, layout, key, distance, lift=0.0):
+def slope_shift(groups, layout, keys, distance):
+    """Shift the given module groups up-slope (for the exploded view)."""
     tilt = math.radians(layout["tilt"])
-    g = groups[key]
-    g.location.y += math.cos(tilt) * distance
-    g.location.z += math.sin(tilt) * distance + lift
+    delta = Matrix.Translation((0, math.cos(tilt) * distance,
+                                math.sin(tilt) * distance))
+    for k in keys:
+        if k in groups:
+            groups[k].matrix_world = delta @ groups[k].matrix_world
 
 
 def layout_parts(scene, project):
-    """All five printable STLs in a top-down grid (orthographic 'parts' view)."""
+    """All printable STLs in a top-down grid (orthographic 'parts' view)."""
     mats = make_materials()
     stl_dir = os.path.join(ROOT, project, "stl")
-    names = ["t8", "fm1", "bay", "cradle_nts3", "cradle_rg34xx"]
+    names = ["t8", "fm1", "bay", "cradle_nts3", "cradle_rg34xx", "leg"]
     pmats = [principled("Part T8", (0.13, 0.14, 0.17), 0.55),
              principled("Part FM1", (0.16, 0.17, 0.21), 0.52),
              principled("Part Bay", (0.11, 0.12, 0.15), 0.58),
              principled("Part Cradle A", (0.74, 0.25, 0.04), 0.46),
-             principled("Part Cradle B", (0.74, 0.25, 0.04), 0.46)]
-    places = [(0, 0), (232, 0), (464, 0), (20, 176), (232, 176)]
+             principled("Part Cradle B", (0.74, 0.25, 0.04), 0.46),
+             principled("Part Leg", (0.42, 0.44, 0.47), 0.42)]
+    places = [(0, 0), (232, 0), (464, 0), (0, 176), (180, 176), (360, 176)]
     for name, mat, (gx, gy) in zip(names, pmats, places):
         obj = import_stl(os.path.join(stl_dir, name + ".stl"), "part_" + name,
                          mat, bevel_w=0.5)
@@ -559,27 +585,27 @@ def layout_parts(scene, project):
         ys = [v.co.y for v in obj.data.vertices]
         zs = [v.co.z for v in obj.data.vertices]
         obj.location = (gx - min(xs), gy - min(ys), -min(zs))
-    add_plane(4000, mats["floor"])
+    add_plane(6000, mats["floor"])
     setup_world(scene)
     setup_lights((336, 160, 0))
-    setup_ortho_camera(scene, (336, 160, 900), ortho_scale=720)
+    setup_ortho_camera(scene, (336, 165, 900), ortho_scale=720)
 
 
 def render_view(scene, view, out_path, scale=1.0):
     if view == "hero_nts3":
-        setup_camera(scene, (-350, -250, 330), (104, 195, 45), lens=52)
+        setup_camera(scene, (-430, -560, 340), (104, 100, 170), lens=50)
         res = (1800, 1250)
     elif view == "hero_rg34xx":
-        setup_camera(scene, (480, -200, 320), (104, 195, 45), lens=52)
+        setup_camera(scene, (600, -500, 350), (104, 100, 170), lens=50)
         res = (1800, 1250)
     elif view == "back":
-        setup_camera(scene, (104, 780, 470), (104, 195, 45), lens=55)
-        res = (1800, 1100)
+        setup_camera(scene, (104, 900, 470), (104, 100, 150), lens=42)
+        res = (1800, 1250)
     elif view == "exploded":
-        setup_camera(scene, (-460, -380, 470), (104, 300, 60), lens=50)
+        setup_camera(scene, (-620, -660, 460), (104, 130, 210), lens=48)
         res = (1800, 1250)
     else:
-        setup_camera(scene, (-350, -250, 330), (104, 195, 45), lens=52)
+        setup_camera(scene, (-430, -560, 340), (104, 100, 170), lens=50)
         res = (1800, 1250)
     scene.render.resolution_x = int(res[0] * scale)
     scene.render.resolution_y = int(res[1] * scale)
@@ -613,8 +639,8 @@ def main():
                                     cradle_kind=cradle, samples=ARGS.samples,
                                     scale=ARGS.scale)
         if view == "exploded":
-            ramp_shift(groups, layout, "fm1", 60, lift=14)
-            ramp_shift(groups, layout, "bay", 125, lift=34)
+            slope_shift(groups, layout, ["fm1"], 45)
+            slope_shift(groups, layout, ["bay"], 90)
         render_view(scene, view, os.path.join(out_dir, f"{view}.png"), ARGS.scale)
 
 

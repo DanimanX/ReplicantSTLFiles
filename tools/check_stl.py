@@ -60,7 +60,7 @@ def analyze(path):
 
 
 def main():
-    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'dock-t8-nts3-fm1', 'stl')
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'rack-t8-nts3-fm1', 'stl')
     files = sorted(glob.glob(os.path.join(root, '*.stl')))
     if not files:
         print('no STL files found'); sys.exit(1)
